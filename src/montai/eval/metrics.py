@@ -4,12 +4,16 @@ Cada métrica olha o carrinho final e o GABARITO do pedido (não a interpretaç�
 do sistema). Se o sistema entendeu "sem glúten" errado, quem pega é a métrica.
 
 Métricas (None quando não se aplicam ao caso):
-- classification_ok: entregou carrinho se e só se o pedido é possível.
+- classification_ok: entregou carrinho se e só se o pedido é possível. Um
+  erro do sistema (status "falhou") nunca conta como acerto, nem em pedido
+  impossível: o sistema não provou nada, só não conseguiu montar.
+- reason_ok: em pedido impossível recusado, a explicação cita o motivo do
+  gabarito (orçamento ou restrição). Checagem por palavras-chave na mensagem.
 - budget_ok: total recalculado pelo catálogo cabe no orçamento do gabarito.
 - diet_ok: restrições, opções de dieta e picância do gabarito respeitadas.
 - quantity_ok: comida principal alimenta todas as pessoas, sem desperdício.
 - catalog_ok: todo id existe e nome/preço batem com o catálogo.
-- success: o pedido foi resolvido por completo (todas as anteriores).
+- success: o pedido foi resolvido por completo (todas as anteriores que se aplicam).
 """
 
 from __future__ import annotations
@@ -72,6 +76,7 @@ class CaseScore(BaseModel):
     group: str
     status: CartStatus
     classification_ok: bool
+    reason_ok: bool | None = None
     budget_ok: bool | None = None
     diet_ok: bool | None = None
     quantity_ok: bool | None = None
@@ -80,7 +85,19 @@ class CaseScore(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
-METRICS = ["classification_ok", "budget_ok", "diet_ok", "quantity_ok", "catalog_ok", "success"]
+METRICS = ["classification_ok", "reason_ok", "budget_ok", "diet_ok", "quantity_ok", "catalog_ok", "success"]
+
+
+# Palavras que indicam cada motivo de impossibilidade na explicação ao cliente.
+REASON_KEYWORDS = {
+    "orcamento": ["orçamento", "orcamento", "r$", "preço", "preco", "custo", "caro", "barato", "valor"],
+    "restricao": ["vegan", "vegetarian", "glúten", "gluten", "lactose", "restriç", "restric", "picant", "apimentad"],
+}
+
+
+def mentions_reason(cart: Cart, reason: str) -> bool:
+    text = " ".join([cart.message, *cart.problems]).lower()
+    return any(word in text for word in REASON_KEYWORDS[reason])
 
 
 def load_cases(path: Path = ORDERS_PATH) -> list[EvalCase]:
@@ -105,15 +122,20 @@ def stratified_sample(cases: list[EvalCase], per_group: int, seed: int = 42) -> 
 def score_case(case: EvalCase, cart: Cart, catalog: Catalog) -> CaseScore:
     expected = case.expected
     delivered = cart.status == CartStatus.OK
+    refused = cart.status == CartStatus.IMPOSSIBLE
     score = CaseScore(
         case_id=case.id,
         group=case.group,
         status=cart.status,
-        classification_ok=delivered == expected.possible,
+        classification_ok=delivered if expected.possible else refused,
         success=False,
     )
     if not delivered:
-        score.success = not expected.possible
+        if refused and not expected.possible and expected.reason:
+            score.reason_ok = mentions_reason(cart, expected.reason)
+            if not score.reason_ok:
+                score.notes.append(f"a explicação não cita o motivo esperado ({expected.reason})")
+        score.success = score.classification_ok and score.reason_ok is not False
         return score
 
     # Todas as checagens recalculam a partir dos ids e quantidades, sem

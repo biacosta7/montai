@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from collections import Counter
 
 from montai.catalog import load_catalog
 from montai.config import REPORTS_DIR
@@ -71,6 +72,7 @@ def run(versions: list[str], cases: list[EvalCase], force: bool, wait_quota: boo
 
 def report(cases: list[EvalCase], scope: str) -> None:
     catalog = load_catalog()
+    group_sizes = dict(Counter(c.group for c in load_cases()))
     summaries, scores = [], {}
     for version in ALL_VERSIONS:
         records = load_records(version)
@@ -79,7 +81,7 @@ def report(cases: list[EvalCase], scope: str) -> None:
         records = {cid: r for cid, r in records.items() if cid in {c.id for c in cases}}
         if not records:
             continue
-        summary, version_scores = summarize(version, records, cases, catalog)
+        summary, version_scores = summarize(version, records, cases, catalog, group_sizes)
         summaries.append(summary)
         scores[version] = version_scores
 
@@ -87,14 +89,16 @@ def report(cases: list[EvalCase], scope: str) -> None:
         print("Nenhum resultado em reports/runs/ ainda.")
         return
     REPORTS_DIR.mkdir(exist_ok=True)
-    (REPORTS_DIR / "eval.md").write_text(to_markdown(summaries, scores, cases, scope), encoding="utf-8")
+    (REPORTS_DIR / "eval.md").write_text(to_markdown(summaries, scores, cases, scope, group_sizes), encoding="utf-8")
     payload = {
         "summaries": [s.model_dump() for s in summaries],
         "scores": {v: [s.model_dump(mode="json") for s in sc] for v, sc in scores.items()},
     }
     (REPORTS_DIR / "eval.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     for s in summaries:
-        print(f"Versão {s.version}: {s.cases} pedidos, resolvidos {s.rates['success'].fmt()}")
+        weighted = "n/a" if s.weighted_success is None else f"{100 * s.weighted_success:.0f}%"
+        print(f"Versão {s.version}: {s.cases} pedidos, resolvidos {s.rates['success'].fmt()}, "
+              f"ponderado {weighted}")
     print(f"Relatório em {REPORTS_DIR / 'eval.md'}")
 
 

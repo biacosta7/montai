@@ -163,7 +163,9 @@ Amostra estratificada de **20 pedidos**: 4 sorteados por grupo, com semente fixa
 | | Versão A (agente) | Versão B (pipeline) |
 |---|---|---|
 | **Pedidos resolvidos por completo** | **90% (18/20)** | **95% (19/20)** |
+| Resolvidos, ponderado pelo tamanho dos grupos² | 91% | 96% |
 | Classificou possível/impossível certo | 90% (18/20) | 95% (19/20) |
+| Explicou o motivo certo do impossível (recusas) | 100% (4/4) | 100% (4/4) |
 | Respeitou o orçamento (carrinhos entregues) | 100% (3/3) | 100% (4/4) |
 | Respeitou as restrições (carrinhos entregues) | 100% (5/5) | 100% (6/6) |
 | Quantidade adequada (carrinhos entregues) | 100% (14/14) | 100% (15/15) |
@@ -174,6 +176,8 @@ Amostra estratificada de **20 pedidos**: 4 sorteados por grupo, com semente fixa
 | Custo estimado por pedido¹ | US$ 0,0014 | US$ 0,0009 |
 
 ¹ Preço de referência do modelo num plano pago (US$ 0,15 / 0,60 por milhão de tokens de entrada / saída). No plano gratuito, o custo real foi zero.
+
+² A amostra sorteia 4 pedidos de cada grupo, mas os grupos têm tamanhos diferentes no conjunto (de 6 a 14 pedidos). A taxa ponderada pesa cada grupo pelo seu tamanho e estima o acerto nos 45 pedidos.
 
 | Grupo | A | B |
 |---|---|---|
@@ -190,6 +194,7 @@ A versão B também foi avaliada nos **45 pedidos** antes de algumas correções
 ### Como ler esses números
 
 - **A diferença de acerto entre A e B (um pedido) não é conclusiva** com 20 casos. **A diferença de custo é:** a B gasta cerca de metade dos tokens em todos os grupos, porque o agente reenvia o histórico inteiro a cada turno.
+- **Um erro do sistema nunca conta como acerto.** Num pedido impossível, só vale a recusa explícita (status `impossivel`), e a explicação precisa citar o motivo do gabarito: orçamento ou restrição. Um status `falhou` (timeout, carrinho não aprovado) conta como erro.
 - **Quando entregam um carrinho, as duas versões acertam 100% das regras.** É o efeito do validador em código: o LLM pode escolher mal, mas um carrinho que fura o orçamento ou a dieta não sai.
 - **As falhas mostram a fraqueza típica de cada arquitetura:**
   - **A, flexível mas sem garantia de processo.** Num pedido de pizza (t02), o agente fez uma única busca, não viu as pizzas médias mais baratas e declarou o pedido impossível. Em outro (t07), ele escreveu um carrinho em texto sem nunca chamar `montar_carrinho` nem `validar_carrinho`, e a regra "só vale carrinho aprovado em código" barrou a resposta.

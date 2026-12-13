@@ -7,13 +7,17 @@ Pedidos de teste em `data/eval/orders.json`. Amostra estratificada: 4 pedidos so
 | | Versão A | Versão B |
 |---|---|---|
 | Classificou possível/impossível certo | 90% (18/20) | 95% (19/20) |
+| Explicou o motivo certo do impossível | 100% (4/4) | 100% (4/4) |
 | Respeitou o orçamento | 100% (3/3) | 100% (4/4) |
 | Respeitou as restrições | 100% (5/5) | 100% (6/6) |
 | Quantidade adequada às pessoas | 100% (14/14) | 100% (15/15) |
 | Todos os itens existem no catálogo | 100% (14/14) | 100% (15/15) |
 | Pedido resolvido por completo | 90% (18/20) | 95% (19/20) |
+| **Resolvido, ponderado pelos grupos (estimativa para os 45)** | **91%** | **96%** |
 
-Orçamento, restrições, quantidade e catálogo são medidos só nos pedidos em que um carrinho foi entregue; restrições, só nos pedidos que têm alguma.
+Orçamento, restrições, quantidade e catálogo são medidos só nos pedidos em que um carrinho foi entregue; restrições, só nos pedidos que têm alguma. O motivo do impossível é medido só nos pedidos impossíveis que o sistema recusou, procurando palavras de orçamento ou de restrição na explicação. Um erro do sistema (status falhou) nunca conta como acerto.
+
+A taxa ponderada pesa cada grupo pelo seu tamanho no conjunto (ocasiões variadas: 14, orçamento apertado: 8, restrições combinadas: 9, impossíveis: 8, ambíguos: 6). A amostra sorteia o mesmo número de pedidos por grupo, então a taxa simples dá peso demais aos grupos pequenos.
 
 ## Custo e desempenho (média por pedido)
 

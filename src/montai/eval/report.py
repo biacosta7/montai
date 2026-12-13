@@ -13,6 +13,7 @@ from montai.models import Catalog
 
 METRIC_LABELS = {
     "classification_ok": "Classificou possível/impossível certo",
+    "reason_ok": "Explicou o motivo certo do impossível",
     "budget_ok": "Respeitou o orçamento",
     "diet_ok": "Respeitou as restrições",
     "quantity_ok": "Quantidade adequada às pessoas",
@@ -51,6 +52,10 @@ class VersionSummary(BaseModel):
     cases: int
     rates: dict[str, Rate]
     success_by_group: dict[str, Rate]
+    # Taxa de sucesso com cada grupo pesando o seu tamanho no conjunto inteiro.
+    # A amostra tira o mesmo número de pedidos por grupo, então a taxa simples
+    # dá peso demais aos grupos pequenos.
+    weighted_success: float | None
     mean_tokens: float
     mean_llm_calls: float
     mean_latency_s: float
@@ -67,8 +72,24 @@ def rate(scores: list[CaseScore], metric: str) -> Rate:
     return Rate(ok=sum(values), n=len(values))
 
 
+def weighted_rate(by_group: dict[str, Rate], group_sizes: dict[str, int]) -> float | None:
+    """Média das taxas por grupo, pesada pelo tamanho de cada grupo no conjunto.
+
+    None se algum grupo do conjunto não tiver nenhum pedido executado: sem ele,
+    a estimativa para o conjunto inteiro não existe.
+    """
+    if any(by_group.get(g) is None or not by_group[g].n for g in group_sizes):
+        return None
+    total = sum(group_sizes.values())
+    return sum(by_group[g].value * n / total for g, n in group_sizes.items())
+
+
 def summarize(
-    version: str, records: dict[str, RunRecord], cases: list[EvalCase], catalog: Catalog
+    version: str,
+    records: dict[str, RunRecord],
+    cases: list[EvalCase],
+    catalog: Catalog,
+    group_sizes: dict[str, int],
 ) -> tuple[VersionSummary, list[CaseScore]]:
     ran = [c for c in cases if c.id in records]
     scores = [score_case(c, records[c.id].cart, catalog) for c in ran]
@@ -79,12 +100,14 @@ def summarize(
         by_group[s.group].append(s)
 
     latencies = [t.latency_ms / 1000 for t in traces]
+    success_by_group = {g: rate(by_group[g], "success") for g in GROUP_LABELS if g in by_group}
     summary = VersionSummary(
         version=version,
         model=records[ran[0].id].model if ran else "",
         cases=len(ran),
         rates={m: rate(scores, m) for m in METRICS},
-        success_by_group={g: rate(by_group[g], "success") for g in GROUP_LABELS if g in by_group},
+        success_by_group=success_by_group,
+        weighted_success=weighted_rate(success_by_group, group_sizes),
         mean_tokens=mean(t.tokens_in + t.tokens_out for t in traces) if traces else 0,
         mean_llm_calls=mean(t.llm_calls for t in traces) if traces else 0,
         mean_latency_s=mean(latencies) if traces else 0,
@@ -107,7 +130,11 @@ def _mark(score: CaseScore | None) -> str:
 
 
 def to_markdown(
-    summaries: list[VersionSummary], scores: dict[str, list[CaseScore]], cases: list[EvalCase], scope: str
+    summaries: list[VersionSummary],
+    scores: dict[str, list[CaseScore]],
+    cases: list[EvalCase],
+    scope: str,
+    group_sizes: dict[str, int],
 ) -> str:
     versions = [s.version for s in summaries]
     header = "| | " + " | ".join(f"Versão {v}" for v in versions) + " |"
@@ -123,10 +150,22 @@ def to_markdown(
     for metric in METRICS:
         row = " | ".join(s.rates[metric].fmt() for s in summaries)
         out.append(f"| {METRIC_LABELS[metric]} | {row} |")
+    total = sum(group_sizes.values())
+    weighted = " | ".join(
+        "n/a" if s.weighted_success is None else f"**{100 * s.weighted_success:.0f}%**" for s in summaries
+    )
+    out.append(f"| **Resolvido, ponderado pelos grupos (estimativa para os {total})** | {weighted} |")
     out += [
         "",
         ("Orçamento, restrições, quantidade e catálogo são medidos só nos pedidos em que um carrinho "
-        "foi entregue; restrições, só nos pedidos que têm alguma."),
+        "foi entregue; restrições, só nos pedidos que têm alguma. O motivo do impossível é medido "
+        "só nos pedidos impossíveis que o sistema recusou, procurando palavras de orçamento ou de "
+        "restrição na explicação. Um erro do sistema (status falhou) nunca conta como acerto."),
+        "",
+        ("A taxa ponderada pesa cada grupo pelo seu tamanho no conjunto ("
+        + ", ".join(f"{GROUP_LABELS[g].lower()}: {n}" for g, n in group_sizes.items())
+        + "). A amostra sorteia o mesmo número de pedidos por grupo, então a taxa simples dá peso "
+        "demais aos grupos pequenos."),
         "",
         "## Custo e desempenho (média por pedido)",
         "",

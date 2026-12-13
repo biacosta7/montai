@@ -95,10 +95,35 @@ def test_score_pega_preco_adulterado(cases, catalog):
 
 def test_score_impossivel(cases, catalog):
     case = case_by_id(cases, "i01")
-    refused = score_case(case, Cart(status=CartStatus.IMPOSSIBLE), catalog)
-    assert refused.success and refused.classification_ok
+    refused = score_case(
+        case, Cart(status=CartStatus.IMPOSSIBLE, message="R$ 50 não cobre 20 pessoas."), catalog
+    )
+    assert refused.success and refused.classification_ok and refused.reason_ok
     delivered = score_case(case, cart_from(catalog, ("mercado-032", 1)), catalog)
     assert not delivered.classification_ok and not delivered.success
+    assert delivered.reason_ok is None
+
+
+def test_score_falha_nunca_conta_como_acerto(cases, catalog):
+    # Em pedido impossível, um erro do sistema não é uma recusa: não provou nada.
+    failed = score_case(case_by_id(cases, "i01"), Cart(status=CartStatus.FAILED), catalog)
+    assert not failed.classification_ok and not failed.success
+    assert failed.reason_ok is None
+
+
+def test_score_impossivel_com_motivo_errado(cases, catalog):
+    # i07 é impossível por restrição, mas a explicação fala de orçamento.
+    cart = Cart(status=CartStatus.IMPOSSIBLE, message="O orçamento não é suficiente.")
+    score = score_case(case_by_id(cases, "i07"), cart, catalog)
+    assert score.classification_ok and score.reason_ok is False and not score.success
+
+
+def test_taxa_ponderada_pesa_o_tamanho_dos_grupos():
+    from montai.eval.report import Rate, weighted_rate
+
+    by_group = {"grande": Rate(ok=4, n=4), "pequeno": Rate(ok=0, n=4)}
+    assert weighted_rate(by_group, {"grande": 30, "pequeno": 10}) == pytest.approx(0.75)
+    assert weighted_rate({"grande": Rate(ok=4, n=4)}, {"grande": 30, "pequeno": 10}) is None
 
 
 def test_score_ambiguo_usa_pessoas_assumidas(cases, catalog):
